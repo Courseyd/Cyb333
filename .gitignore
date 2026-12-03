@@ -4,3 +4,4 @@ __pycache__/
 *.csv
 .vscode/
 week1_test.ipynb
+.DS_Store
