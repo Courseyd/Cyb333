@@ -11,6 +11,8 @@ import getpass   # hides password input while typing
 import math      # used for entropy / crack time math
 import os        # used to build file paths
 import re        # regular expressions for pattern matching
+import argparse  # command-line options like --file
+import csv       # writing the batch report
 
 # Path to the common password list (same folder as this script)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -217,10 +219,77 @@ def print_report(result):
             print(f"  - {tip}")
     print()
 
-# Quick test - we'll replace this with the real menu later
-if __name__ == "__main__":
-    common = load_common_passwords(COMMON_PASSWORDS_FILE)
-    print(f"Loaded {len(common)} common passwords")
+def mask_password(password):
+    """Hide a password for the CSV report (password -> p*******)."""
+    if len(password) <= 1:
+        return "*"
+    return password[0] + "*" * (len(password) - 1)
 
-    test = getpass.getpass("Enter a test password: ")
-    print_report(analyze_password(test, common))
+
+def run_interactive(common_passwords):
+    """Check passwords one at a time. Input is hidden and nothing is saved."""
+    print("Password Strength Analyzer")
+    print("Press Enter on a blank line (or Ctrl+C) to quit.")
+    while True:
+        try:
+            password = getpass.getpass("\nEnter a password to check: ")
+        except KeyboardInterrupt:
+            print("\nGoodbye!")
+            break
+        if not password:
+            print("Goodbye!")
+            break
+        print_report(analyze_password(password, common_passwords))
+
+
+def run_batch(input_file, output_file, common_passwords):
+    """Check every password in a file and save results to a CSV report.
+    The CSV only stores a masked version, never the real password."""
+    try:
+        with open(input_file, "r", encoding="utf-8", errors="ignore") as file:
+            passwords = [line.rstrip("\n") for line in file if line.strip()]
+    except FileNotFoundError:
+        print(f"Error: {input_file} not found.")
+        return
+
+    with open(output_file, "w", newline="", encoding="utf-8") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(["id", "masked_password", "length", "strength",
+                         "score", "entropy_bits", "crack_time", "warnings"])
+        for number, password in enumerate(passwords, start=1):
+            result = analyze_password(password, common_passwords)
+            writer.writerow([
+                number,
+                mask_password(password),
+                result["length"],
+                result["strength"],
+                result["score"],
+                result["entropy"],
+                result["crack_time"],
+                "; ".join(result["warnings"]),
+            ])
+            # Show progress in the terminal (masked, never the real password)
+            print(f"{number:>3}. {mask_password(password):<30} {result['strength']}")
+
+    print(f"\nChecked {len(passwords)} passwords. Report saved to {output_file}")
+
+
+def main():
+    """Read command-line options and run interactive or batch mode."""
+    parser = argparse.ArgumentParser(
+        description="Check password strength against common attack patterns (NIST SP 800-63B)."
+    )
+    parser.add_argument("--file", help="text file of test passwords, one per line (batch mode)")
+    parser.add_argument("--out", default="password_report.csv",
+                        help="CSV file for batch results (default: password_report.csv)")
+    args = parser.parse_args()
+
+    common = load_common_passwords(COMMON_PASSWORDS_FILE)
+    if args.file:
+        run_batch(args.file, args.out, common)
+    else:
+        run_interactive(common)
+
+
+if __name__ == "__main__":
+    main()
