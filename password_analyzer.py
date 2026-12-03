@@ -108,13 +108,119 @@ def check_patterns(password, common_passwords):
 
     return warnings
 
+# Assume an offline attacker with a GPU rig guessing 10 billion passwords per second
+GUESSES_PER_SECOND = 10_000_000_000
+
+# How many possible characters each type adds to the "pool"
+CHARSET_SIZES = {"lowercase": 26, "uppercase": 26, "number": 10, "symbol": 33}
+
+STRENGTH_LABELS = ["Very Weak", "Weak", "Fair", "Good", "Strong"]
+
+
+def estimate_entropy(password, char_types):
+    """Estimate entropy in bits: length x log2(pool size)."""
+    pool = sum(CHARSET_SIZES[t] for t, used in char_types.items() if used)
+    if pool == 0:
+        return 0
+    return len(password) * math.log2(pool)
+
+
+def estimate_crack_seconds(entropy, warnings):
+    """Estimate average seconds to brute force. Each weakness knocks off 10 bits."""
+    effective_bits = max(entropy - 10 * len(warnings), 0)
+    return (2 ** effective_bits) / 2 / GUESSES_PER_SECOND  # average = half the guesses
+
+
+def format_crack_time(seconds):
+    """Turn seconds into a readable time like '3 days' or '450 years'."""
+    if seconds < 1:
+        return "less than a second"
+    units = [("seconds", 60), ("minutes", 60), ("hours", 24), ("days", 365), ("years", 100)]
+    for unit, size in units:
+        if seconds < size:
+            return f"{seconds:.0f} {unit}"
+        seconds /= size
+    if seconds >= 1_000_000:
+        return "over a million centuries"
+    return f"{seconds:,.0f} centuries"
+
+
+def analyze_password(password, common_passwords):
+    """Run every check and return the full result as a dictionary."""
+    char_types = check_characters(password)
+    warnings = check_patterns(password, common_passwords)
+    entropy = estimate_entropy(password, char_types)
+    is_common = (password.lower() in common_passwords
+                 or undo_leetspeak(password) in common_passwords)
+
+    # Scoring: length matters most (NIST SP 800-63B), then variety and entropy
+    score = 0
+    if len(password) >= 16:
+        score += 3
+    elif len(password) >= GOOD_LENGTH:
+        score += 2
+    elif len(password) >= MIN_LENGTH:
+        score += 1
+    if sum(char_types.values()) >= 3:
+        score += 1
+    if entropy >= 60:
+        score += 1
+    score -= len(warnings)  # each attack pattern costs a point
+
+    # Breached or too short = automatic Very Weak
+    if is_common or len(password) < MIN_LENGTH:
+        score = 0
+    score = max(0, min(score, 4))
+
+    if is_common:
+        crack_time = "instantly (it's on breach lists)"
+    else:
+        crack_time = format_crack_time(estimate_crack_seconds(entropy, warnings))
+
+    # Build specific tips based on what failed
+    tips = []
+    if len(password) < GOOD_LENGTH:
+        tips.append("Make it longer. Aim for 12+ characters, or use a passphrase of random words.")
+    missing = [t for t, used in char_types.items() if not used]
+    if missing and len(password) < 16:
+        tips.append("Add more character types: " + ", ".join(missing) + ".")
+    if is_common:
+        tips.append("Pick something new. This password shows up in breach lists.")
+    elif warnings:
+        tips.append("Avoid common words, keyboard patterns, repeated characters, and years.")
+
+    return {
+        "length": len(password),
+        "score": score,
+        "strength": STRENGTH_LABELS[score],
+        "entropy": round(entropy, 1),
+        "crack_time": crack_time,
+        "warnings": warnings,
+        "tips": tips,
+    }
+
+
+def print_report(result):
+    """Print the analysis results. Never prints the password itself."""
+    print("\n--- Password Analysis ---")
+    print(f"Length:     {result['length']} characters")
+    print(f"Strength:   {result['strength']} ({result['score']}/4)")
+    print(f"Entropy:    {result['entropy']} bits")
+    print(f"Crack time: {result['crack_time']}")
+    if result["warnings"]:
+        print("\nWarnings:")
+        for warning in result["warnings"]:
+            print(f"  - {warning}")
+    if result["tips"]:
+        print("\nTips:")
+        for tip in result["tips"]:
+            print(f"  - {tip}")
+    print()
+
 # Quick test - we'll replace this with the real menu later
 if __name__ == "__main__":
     common = load_common_passwords(COMMON_PASSWORDS_FILE)
     print(f"Loaded {len(common)} common passwords")
 
     test = getpass.getpass("Enter a test password: ")
-    print("Character types:", check_characters(test))
-    print("Warnings:")
-    for warning in check_patterns(test, common):
-        print(" -", warning)
+    print_report(analyze_password(test, common))
