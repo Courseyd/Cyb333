@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+*.csv
+.vscode/
+week1_test.ipynb
