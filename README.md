@@ -1,6 +1,7 @@
 # Password Strength Analyzer
 
 **CYB333: Security Automation – Final Project**
+
 **Author:** Destiny Coursey
 
 A Python command-line tool that checks password strength against known attack patterns and gives specific tips to fix weak passwords. It automates the kind of password policy check a security team would otherwise do by hand.
